@@ -1,0 +1,255 @@
+ <!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>2D Rocket League – Top-Down</title>
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#0b132b" />
+<style>
+  body {
+    margin: 0;
+    background: #0b132b;
+    color: white;
+    font-family: Arial, sans-serif;
+    touch-action: none;
+  }
+  canvas {
+    display: block;
+    margin: auto;
+    background: #1c2541;
+  }
+  .controls {
+    position: fixed;
+    bottom: 15px;
+    left: 15px;
+    display: flex;
+    gap: 15px;
+  }
+  button {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    border: none;
+    font-size: 24px;
+    background: #5bc0be;
+    color: #000;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="900" height="500"></canvas>
+
+<div class="controls" aria-label="Steuerung">
+  <button id="left" aria-label="Links fahren">◀</button>
+  <button id="right" aria-label="Rechts fahren">▶</button>
+  <button id="jump" aria-label="Springen">⤒</button>
+</div>
+
+<script>
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  // Skalierung auf iPad-Größe
+  function resize() {
+    const scale = Math.min(window.innerWidth / 900, window.innerHeight / 500);
+    canvas.style.width = 900 * scale + "px";
+    canvas.style.height = 500 * scale + "px";
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  const gravity = 0.8;
+  const friction = 0.95;
+
+  let input = { left: false, right: false, jump: false };
+  let score = { player: 0, bot: 0 };
+
+  class Car {
+    constructor(x, y, color) {
+      this.x = x;
+      this.y = y;
+      this.w = 40;
+      this.h = 60;
+      this.vx = 0;
+      this.vy = 0;
+      this.color = color;
+      this.onGround = false;
+      this.speed = 0.5;
+      this.jumpForce = -12;
+      this.groundY = 440;
+      this.z = 0; // Höhe über Boden (für Sprung)
+      this.vz = 0; // vertikale Geschwindigkeit (Sprung)
+    }
+
+    draw() {
+      // Auto als Rechteck von oben
+      ctx.fillStyle = this.color;
+      ctx.fillRect(this.x, this.y, this.w, this.h);
+
+      // Höhe als kleiner Schatten
+      if(this.z > 0) {
+        ctx.fillStyle = "rgba(0,0,0,0.3)";
+        ctx.beginPath();
+        ctx.ellipse(this.x + this.w/2, this.y + this.h + 5, this.w/2, 10, 0, 0, Math.PI*2);
+        ctx.fill();
+      }
+    }
+
+    update() {
+      // Bewegung in 2D Ebene (x/y)
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Friktion / langsamer werden
+      this.vx *= friction;
+      this.vy *= friction;
+
+      // Grenzen Spielfeld
+      if(this.x < 0) this.x = 0;
+      if(this.x + this.w > canvas.width) this.x = canvas.width - this.w;
+      if(this.y < 0) this.y = 0;
+      if(this.y + this.h > this.groundY) this.y = this.groundY - this.h;
+
+      // Sprung-Update (z)
+      this.vz += gravity;
+      this.z += this.vz;
+      if(this.z > 0) {
+        this.z = 0;
+        this.vz = 0;
+        this.onGround = true;
+      } else {
+        this.onGround = false;
+      }
+    }
+
+    jump() {
+      if(this.onGround) {
+        this.vz = this.jumpForce;
+      }
+    }
+  }
+
+  class Ball {
+    constructor() {
+      this.reset();
+    }
+    reset() {
+      this.x = canvas.width/2;
+      this.y = canvas.height/2;
+      this.r = 15;
+      this.vx = (Math.random() * 6) - 3;
+      this.vy = (Math.random() * 6) - 3;
+    }
+    draw() {
+      ctx.beginPath();
+      ctx.fillStyle = "#ffd166";
+      ctx.arc(this.x, this.y, this.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    update() {
+      this.x += this.vx;
+      this.y += this.vy;
+
+      // Kollision mit Rand
+      if(this.x - this.r < 0 || this.x + this.r > canvas.width) this.vx *= -1;
+      if(this.y - this.r < 0 || this.y + this.r > 450) this.vy *= -1;
+    }
+  }
+
+  const player = new Car(150, 380, "#06d6a0");
+  const bot = new Car(690, 380, "#ef476f");
+  const ball = new Ball();
+
+  function collide(car, ball) {
+    // einfacher Rechteck-Kreis Check von oben
+    let cx = Math.max(car.x, Math.min(ball.x, car.x + car.w));
+    let cy = Math.max(car.y, Math.min(ball.y, car.y + car.h));
+    let distX = ball.x - cx;
+    let distY = ball.y - cy;
+    let dist = Math.sqrt(distX * distX + distY * distY);
+
+    if(dist < ball.r) {
+      // Ball zurückstoßen
+      ball.vx = (ball.x - (car.x + car.w/2)) * 0.3 + car.vx * 0.8;
+      ball.vy = (ball.y - (car.y + car.h/2)) * 0.3 + car.vy * 0.8;
+    }
+  }
+
+  function botAI() {
+    // Bot fährt Richtung Ball (2D)
+    if(ball.x > bot.x + bot.w/2) bot.vx += 0.4;
+    if(ball.x < bot.x + bot.w/2) bot.vx -= 0.4;
+    if(ball.y > bot.y + bot.h/2) bot.vy += 0.3;
+    if(ball.y < bot.y + bot.h/2) bot.vy -= 0.3;
+
+    // Bot springt zufällig (z-Achse)
+    if(bot.onGround && Math.random() < 0.01) {
+      bot.jump();
+    }
+  }
+
+  function checkGoal() {
+    if(ball.x < 10) {
+      score.bot++;
+      ball.reset();
+    }
+    if(ball.x > canvas.width - 10) {
+      score.player++;
+      ball.reset();
+    }
+  }
+
+  function gameLoop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Spielfeld
+    ctx.fillStyle = "#3a86ff";
+    ctx.fillRect(0, 450, canvas.width, 50);
+
+    // Player Input
+    if(input.left) player.vx -= player.speed;
+    if(input.right) player.vx += player.speed;
+    if(input.jump) player.jump();
+
+    botAI();
+
+    player.update();
+    bot.update();
+    ball.update();
+
+    collide(player, ball);
+    collide(bot, ball);
+    checkGoal();
+
+    player.draw();
+    bot.draw();
+    ball.draw();
+
+    // Score anzeigen
+    ctx.fillStyle = "white";
+    ctx.font = "24px Arial";
+    ctx.fillText(`${score.player} : ${score.bot}`, canvas.width/2 - 20, 30);
+
+    requestAnimationFrame(gameLoop);
+  }
+
+  gameLoop();
+
+  // Touch Controls
+  ["left","right","jump"].forEach(id => {
+    const btn = document.getElementById(id);
+    btn.addEventListener("touchstart", e => {
+      e.preventDefault();
+      input[id] = true;
+    });
+    btn.addEventListener("touchend", e => {
+      e.preventDefault();
+      input[id] = false;
+    });
+  });
+</script>
+</body>
+</html>

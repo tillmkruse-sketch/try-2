@@ -1,0 +1,9 @@
+{
+"name": "2D Rocket League",
+"short_name": "Rocket2D",
+"display": "standalone",
+"start_url": ".",
+"background_color": "#0b132b",
+"theme_color": "#0b132b",
+"icons": []
+}
